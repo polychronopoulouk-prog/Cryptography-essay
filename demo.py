@@ -3,8 +3,11 @@ demo.py — Πρόγραμμα επίδειξης (από εδώ βγαίνου�
 
 Εκτέλεση όλων των ενοτήτων:      python demo.py
 Εκτέλεση μίας ενότητας (1–6):    python demo.py 3
+Με δικό μας κλειδί (κείμενο):    python demo.py --key "MyS3cretKey" 1 2
+Με κλειδί σε hex:                python demo.py --key-hex 0123456789ABCDEF
 """
 
+import argparse
 import os
 import random
 import sys
@@ -53,7 +56,11 @@ def demo_text():
     message = "Καλημέρα! Αυτό είναι ένα μυστικό μήνυμα για την εργασία Κρυπτογραφίας."
     data = message.encode("utf-8")
     iv, ct = cbc_encrypt(bf, data)
-    print("Κλειδί      :", KEY.decode(), "({} byte = {} bit)".format(len(KEY), 8 * len(KEY)))
+    try:
+        key_text = KEY.decode("utf-8")
+    except UnicodeDecodeError:
+        key_text = KEY.hex().upper()
+    print("Κλειδί      :", key_text, "({} byte = {} bit)".format(len(KEY), 8 * len(KEY)))
     print("Plaintext   :", message)
     print("            ({} byte -> {} byte μετά το PKCS#7 padding)".format(len(data), len(pkcs7_pad(data))))
     print("IV          :", iv.hex().upper())
@@ -134,7 +141,7 @@ def demo_key_schedule_cost():
     n_keys = 20
     t = time.perf_counter()
     for i in range(n_keys):
-        Blowfish(KEY + bytes([i]))
+        Blowfish(KEY[:55] + bytes([i]))     # [:55] ώστε να μην ξεπεραστούν τα 56 byte
     t_key = (time.perf_counter() - t) / n_keys
 
     n_blocks = 5000
@@ -185,8 +192,31 @@ def demo_library_check():
 DEMOS = [demo_text, demo_trace, demo_avalanche, demo_ecb_vs_cbc,
          demo_key_schedule_cost, demo_library_check]
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Επίδειξη της υλοποίησης Blowfish.")
+    parser.add_argument("sections", nargs="*", type=int, choices=range(1, len(DEMOS) + 1),
+                        metavar="N", help="ενότητες προς εκτέλεση (1–{}), προεπιλογή όλες".format(len(DEMOS)))
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("-k", "--key", help="κλειδί ως κείμενο (κωδικοποίηση UTF-8)")
+    group.add_argument("--key-hex", help="κλειδί σε δεκαεξαδική μορφή, π.χ. 0123456789ABCDEF")
+    args = parser.parse_args()
+
+    key = KEY
+    if args.key is not None:
+        key = args.key.encode("utf-8")
+    elif args.key_hex is not None:
+        try:
+            key = bytes.fromhex(args.key_hex)
+        except ValueError:
+            parser.error("μη έγκυρο hex κλειδί: {}".format(args.key_hex))
+    if not 4 <= len(key) <= 56:
+        parser.error("το κλειδί πρέπει να έχει μήκος 4–56 byte (δόθηκαν {})".format(len(key)))
+    return args.sections, key
+
+
 if __name__ == "__main__":
-    chosen = [int(a) for a in sys.argv[1:]] or range(1, len(DEMOS) + 1)
+    chosen, KEY = parse_args()
+    chosen = chosen or range(1, len(DEMOS) + 1)
     for n in chosen:
         DEMOS[n - 1]()
     print()
